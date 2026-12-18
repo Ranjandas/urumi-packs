@@ -1,0 +1,147 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: lost-work
+  title: "Recover Lost Work"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: intermediate
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["git"]
+  summary: "A branch was deleted and a commit was thrown away with a hard reset. Get both back."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "20m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "Git workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              git config --global user.name "Lab User"
+              git config --global user.email "lab@example.com"
+              git config --global init.defaultBranch main
+              git config --global advice.detachedHead false
+
+                      set -eu
+                      rm -rf /workspace/shop
+                      git init -q /workspace/shop
+                      cd /workspace/shop
+                      echo '<h1>Shop</h1>' > index.html
+                      git add . && git commit -qm "Add home page"
+                      git checkout -qb feature/cart
+                      echo '<p>Your cart</p>' > cart.html
+                      git add . && git commit -qm "Add cart"
+                      echo '<p>Total: 0.00</p>' >> cart.html
+                      git commit -qam "Cart totals"
+                      git checkout -q main
+                      git branch -qD feature/cart
+                      echo '<p>Checkout</p>' > checkout.html
+                      git add . && git commit -qm "Add checkout page"
+                      git reset -q --hard HEAD~1
+
+domains:
+  - id: recovery
+    title: "Recovery"
+  - id: concepts
+    title: "Concepts"
+
+questions:
+  - id: q01-branch
+    type: lab
+    domain: recovery
+    title: "Bring back a deleted branch"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q01-branch.md
+    hints:
+      - "The reflog remembers commits that no branch points to any more."
+      - "`git branch <name> <commit>` creates a branch at a commit."
+    grading:
+      checks:
+        - id: cart-branch
+          description: "feature/cart points at Cart totals"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/shop
+          cmd: "git log -1 --format=%s feature/cart"
+          assert:
+            exit_code: 0
+            stdout: { contains: "Cart totals" }
+  - id: q02-reset
+    type: lab
+    domain: recovery
+    title: "Undo a hard reset"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q02-reset.md
+    hints:
+      - "`git reflog` lists where `main` was before the reset, such as `HEAD@{1}`."
+    grading:
+      checks:
+        - id: checkout-back
+          description: "Add checkout page is the latest commit on main, with checkout.html"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/shop
+          cmd: "git cat-file -e main:checkout.html && git log -1 --format=%s main"
+          assert:
+            exit_code: 0
+            stdout: { contains: "Add checkout page" }
+  - id: q03-reflog
+    type: short_answer
+    domain: concepts
+    title: "Where HEAD has been"
+    weight: 20
+    promptFile: ./prompts/q03-reflog.md
+    answer:
+      accepted: ["git reflog", "reflog"]
+      explanation: "`git reflog` lists every place `HEAD` pointed to, newest first, for about 90 days."

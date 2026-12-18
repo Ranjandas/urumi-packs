@@ -1,0 +1,14 @@
+apiVersion: urumi.dev/v1beta1
+kind: Pack
+
+metadata:
+  id: ops-bootcamp
+  title: "Ops Bootcamp"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  summary: "Five short labs, from files and processes to Git, secrets and infrastructure as code. Each one opens when you pass the one before it."
+  homepage: "https://github.com/Ranjandas/urumi-packs/tree/main/ops-bootcamp"

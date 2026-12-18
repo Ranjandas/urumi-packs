@@ -1,0 +1,15 @@
+services:
+  aws:
+    image: ghcr.io/blackbirdworks/gopherstack:1.10.3@sha256:9cd6b3321aa64dad172f08b6b18263f234ee23ed92da0e064e4be8d57331447a
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/gopherstack", "health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  workstation:
+    image: ghcr.io/opentofu/opentofu:1.11.2@sha256:961d56f3d7e89a954de7ba63947285740424ba7c494c11ed234acd6b064b20a5
+    entrypoint: ["sh", "-c", "mkdir -p /workspace && exec sleep infinity"]
+    working_dir: /workspace
+    init: true
+    depends_on:
+      aws: { condition: service_healthy }

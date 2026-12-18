@@ -1,0 +1,154 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: first-config
+  title: "Your First Configuration"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["opentofu", "iac"]
+  summary: "Write a configuration with a variable, a resource and an output, apply it, and keep a second copy in its own workspace."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "20m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenTofu workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              mkdir -p /workspace/app
+
+domains:
+  - id: config
+    title: "Configuration"
+  - id: workflow
+    title: "Workflow"
+
+questions:
+  - id: q01-write-and-apply
+    type: lab
+    domain: config
+    title: "Write and apply a configuration"
+    weight: 45
+    target: workstation
+    promptFile: ./prompts/q01-write-and-apply.md
+    hints:
+      - "Inside a string, `${var.environment}` puts the variable's value in place."
+      - "`terraform_data` has an `input` argument, and an `output` attribute that holds the same value."
+      - "Run `tofu init`, then `tofu apply`."
+    grading:
+      checks:
+        - id: default-output
+          description: "The default workspace's app_name is app-dev"
+          weight: 2
+          probe: file
+          target: workstation
+          path: /workspace/app/terraform.tfstate
+          parse: json
+          assert:
+            exists: true
+            "parsed.outputs.app_name.value": "app-dev"
+        - id: has-variable
+          description: "main.tf declares the variable environment"
+          weight: 1
+          probe: file
+          target: workstation
+          path: /workspace/app/main.tf
+          parse: hcl
+          assert:
+            exists: true
+            "parsed.variable.environment.default": "dev"
+  - id: q02-workspace
+    type: lab
+    domain: workflow
+    title: "Keep a copy in its own workspace"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q02-workspace.md
+    hints:
+      - "`tofu workspace new staging` creates the workspace and switches to it."
+      - "`tofu apply -var environment=staging` sets the variable for one run."
+    grading:
+      checks:
+        - id: staging-output
+          description: "The staging workspace's app_name is app-staging"
+          weight: 2
+          probe: file
+          target: workstation
+          path: /workspace/app/terraform.tfstate.d/staging/terraform.tfstate
+          parse: json
+          assert:
+            exists: true
+            "parsed.outputs.app_name.value": "app-staging"
+        - id: default-untouched
+          description: "The default workspace still gives app-dev"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "test -f /workspace/app/terraform.tfstate.d/staging/terraform.tfstate && cat /workspace/app/terraform.tfstate"
+          parse: json
+          assert:
+            exit_code: 0
+            "parsed.outputs.app_name.value": "app-dev"
+  - id: q03-plan
+    type: single_choice
+    domain: workflow
+    title: "What plan does"
+    weight: 15
+    promptFile: ./prompts/q03-plan.md
+    options:
+      - { id: a, text: "It creates the resources, then asks whether to keep them." }
+      - { id: b, text: "It shows what apply would change, and changes nothing." }
+      - { id: c, text: "It downloads providers and modules." }
+      - { id: d, text: "It checks the configuration's syntax only." }
+    answer:
+      correct: ["b"]
+      explanation: "`tofu plan` compares the configuration with the state and the real resources, and shows what `tofu apply` would do. `tofu init` downloads providers, and `tofu validate` checks the configuration on its own."

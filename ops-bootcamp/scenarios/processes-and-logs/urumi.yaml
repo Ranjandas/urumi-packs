@@ -1,0 +1,166 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: processes-and-logs
+  title: "Processes and Logs"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["linux", "shell", "logs"]
+  summary: "Stop a runaway process that fills a log, and answer two questions from a web server's access log."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "20m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "Linux workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              set -eu
+              cat > /workspace/access.log <<'EOF'
+              10.0.0.7 - - [18/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 512
+              10.0.0.42 - - [18/Dec/2026:10:01:00 +0000] "GET /cart HTTP/1.1" 200 519
+              10.0.0.13 - - [18/Dec/2026:10:02:00 +0000] "GET /checkout HTTP/1.1" 200 526
+              10.0.0.42 - - [18/Dec/2026:10:03:00 +0000] "GET /api/items HTTP/1.1" 500 533
+              10.0.0.99 - - [18/Dec/2026:10:04:00 +0000] "GET /login HTTP/1.1" 200 540
+              10.0.0.42 - - [18/Dec/2026:10:05:00 +0000] "GET / HTTP/1.1" 404 547
+              10.0.0.7 - - [18/Dec/2026:10:06:00 +0000] "GET /cart HTTP/1.1" 200 554
+              10.0.0.42 - - [18/Dec/2026:10:07:00 +0000] "GET /checkout HTTP/1.1" 200 561
+              10.0.0.7 - - [18/Dec/2026:10:08:00 +0000] "GET /api/items HTTP/1.1" 200 568
+              10.0.0.42 - - [18/Dec/2026:10:09:00 +0000] "GET /login HTTP/1.1" 500 575
+              10.0.0.13 - - [18/Dec/2026:10:10:00 +0000] "GET / HTTP/1.1" 200 582
+              10.0.0.42 - - [18/Dec/2026:10:11:00 +0000] "GET /cart HTTP/1.1" 200 589
+              10.0.0.99 - - [18/Dec/2026:10:12:00 +0000] "GET /checkout HTTP/1.1" 200 596
+              10.0.0.42 - - [18/Dec/2026:10:13:00 +0000] "GET /api/items HTTP/1.1" 200 603
+              10.0.0.7 - - [18/Dec/2026:10:14:00 +0000] "GET /login HTTP/1.1" 500 610
+              10.0.0.42 - - [18/Dec/2026:10:15:00 +0000] "GET / HTTP/1.1" 200 617
+              10.0.0.7 - - [18/Dec/2026:10:16:00 +0000] "GET /cart HTTP/1.1" 404 624
+              10.0.0.42 - - [18/Dec/2026:10:17:00 +0000] "GET /checkout HTTP/1.1" 200 631
+              10.0.0.13 - - [18/Dec/2026:10:18:00 +0000] "GET /api/items HTTP/1.1" 200 638
+              10.0.0.42 - - [18/Dec/2026:10:19:00 +0000] "GET /login HTTP/1.1" 200 645
+              10.0.0.99 - - [18/Dec/2026:10:20:00 +0000] "GET / HTTP/1.1" 200 652
+              10.0.0.42 - - [18/Dec/2026:10:21:00 +0000] "GET /cart HTTP/1.1" 500 659
+              10.0.0.7 - - [18/Dec/2026:10:22:00 +0000] "GET /checkout HTTP/1.1" 200 666
+              10.0.0.42 - - [18/Dec/2026:10:23:00 +0000] "GET /api/items HTTP/1.1" 200 673
+              10.0.0.7 - - [18/Dec/2026:10:24:00 +0000] "GET /login HTTP/1.1" 200 680
+              10.0.0.42 - - [18/Dec/2026:10:25:00 +0000] "GET / HTTP/1.1" 200 687
+              10.0.0.13 - - [18/Dec/2026:10:26:00 +0000] "GET /cart HTTP/1.1" 200 694
+              10.0.0.42 - - [18/Dec/2026:10:27:00 +0000] "GET /checkout HTTP/1.1" 500 701
+              10.0.0.99 - - [18/Dec/2026:10:28:00 +0000] "GET /api/items HTTP/1.1" 200 708
+              10.0.0.42 - - [18/Dec/2026:10:29:00 +0000] "GET /login HTTP/1.1" 200 715
+              10.0.0.7 - - [18/Dec/2026:10:30:00 +0000] "GET / HTTP/1.1" 200 722
+              10.0.0.42 - - [18/Dec/2026:10:31:00 +0000] "GET /cart HTTP/1.1" 200 729
+              10.0.0.7 - - [18/Dec/2026:10:32:00 +0000] "GET /checkout HTTP/1.1" 200 736
+              10.0.0.42 - - [18/Dec/2026:10:33:00 +0000] "GET /api/items HTTP/1.1" 500 743
+              10.0.0.13 - - [18/Dec/2026:10:34:00 +0000] "GET /login HTTP/1.1" 200 750
+              10.0.0.42 - - [18/Dec/2026:10:35:00 +0000] "GET / HTTP/1.1" 200 757
+              10.0.0.99 - - [18/Dec/2026:10:36:00 +0000] "GET /cart HTTP/1.1" 200 764
+              10.0.0.42 - - [18/Dec/2026:10:37:00 +0000] "GET /checkout HTTP/1.1" 200 771
+              10.0.0.7 - - [18/Dec/2026:10:38:00 +0000] "GET /api/items HTTP/1.1" 500 778
+              10.0.0.42 - - [18/Dec/2026:10:39:00 +0000] "GET /login HTTP/1.1" 200 785
+              EOF
+
+domains:
+  - id: processes
+    title: "Processes"
+  - id: logs
+    title: "Logs"
+
+questions:
+  - id: q01-runaway
+    type: lab
+    domain: processes
+    title: "Stop a runaway process"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q01-runaway.md
+    hints:
+      - "`ps` lists the processes. `tail -f` shows a log growing."
+      - "`kill <pid>` stops a process. `pkill <name>` finds it by name."
+    grading:
+      checks:
+        - id: stopped
+          description: "Nothing writes to runaway.log any more"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "a=$(wc -c < /var/log/app/runaway.log) && sleep 3 && b=$(wc -c < /var/log/app/runaway.log) && test \"$a\" = \"$b\""
+          assert:
+            exit_code: 0
+  - id: q02-errors
+    type: lab
+    domain: logs
+    title: "Count the failed requests"
+    weight: 35
+    target: workstation
+    promptFile: ./prompts/q02-errors.md
+    hints:
+      - "`grep -c` counts matching lines. Match the status with the spaces around it, such as `' 500 '`."
+    grading:
+      checks:
+        - id: count
+          description: "/workspace/errors.txt holds 7"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "tr -d ' \\n' < /workspace/errors.txt"
+          assert:
+            exit_code: 0
+            stdout: { eq: "7" }
+  - id: q03-top-ip
+    type: short_answer
+    domain: logs
+    title: "The busiest address"
+    weight: 25
+    promptFile: ./prompts/q03-top-ip.md
+    answer:
+      accepted: ["10.0.0.42"]
+      explanation: "`cut -d' ' -f1 /workspace/access.log | sort | uniq -c | sort -rn | head -n 1` counts the requests from each address, and shows the busiest first."

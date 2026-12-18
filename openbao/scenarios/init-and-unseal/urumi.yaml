@@ -1,0 +1,152 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: init-and-unseal
+  title: "Initialise and Unseal"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: intermediate
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["openbao", "secrets", "operations"]
+  summary: "Bring a brand-new OpenBao server online: initialise it with split unseal keys, unseal it, and use the root token once."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "20m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenBao workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+
+domains:
+  - id: operations
+    title: "Server operations"
+  - id: concepts
+    title: "Concepts"
+
+questions:
+  - id: q01-init
+    type: lab
+    domain: operations
+    title: "Initialise the server"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q01-init.md
+    hints:
+      - "`bao operator init` takes `-key-shares` and `-key-threshold`. Redirect its output with `>`."
+    grading:
+      checks:
+        - id: three-of-two
+          description: "The server is initialised with 3 shares and a threshold of 2"
+          weight: 2
+          probe: command
+          target: workstation
+          cmd: "bao status -format=json || true"
+          parse: json
+          assert:
+            "parsed.initialized": true
+            "parsed.n": 3
+            "parsed.t": 2
+        - id: keys-saved
+          description: "/workspace/init.txt has the 3 unseal keys and the root token"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "test $(grep -c '^Unseal Key [0-9]: ' /workspace/init.txt) -eq 3 && grep -q '^Initial Root Token: ' /workspace/init.txt"
+          assert:
+            exit_code: 0
+  - id: q02-unseal
+    type: lab
+    domain: operations
+    title: "Unseal the server"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q02-unseal.md
+    hints:
+      - "Run `bao operator unseal` once for each key, until the threshold is reached."
+    grading:
+      checks:
+        - id: unsealed
+          description: "The server is unsealed"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao status -format=json || true"
+          parse: json
+          assert:
+            "parsed.initialized": true
+            "parsed.sealed": false
+  - id: q03-first-mount
+    type: lab
+    domain: operations
+    title: "Use the root token once"
+    weight: 25
+    target: workstation
+    promptFile: ./prompts/q03-first-mount.md
+    hints:
+      - "Set `BAO_TOKEN` to the root token, or run `bao login` with it."
+    grading:
+      checks:
+        - id: team-mount
+          description: "team/ is a key/value engine, version 2"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "BAO_TOKEN=$(sed -n 's/^Initial Root Token: //p' /workspace/init.txt) bao read -field=options sys/mounts/team"
+          assert:
+            exit_code: 0
+            stdout: { contains: "version:2" }
+  - id: q04-threshold
+    type: single_choice
+    domain: concepts
+    title: "Unsealing with a key holder away"
+    weight: 15
+    promptFile: ./prompts/q04-threshold.md
+    options:
+      - { id: a, text: "The server can't be unsealed until all 3 key holders are back." }
+      - { id: b, text: "The other 2 key holders can unseal it." }
+      - { id: c, text: "The server unseals itself after a timeout." }
+      - { id: d, text: "The root token unseals it." }
+    answer:
+      correct: ["b"]
+      explanation: "Any 2 of the 3 shares rebuild the key that unseals the server. The root token can't unseal a server: it only works once the server is unsealed."

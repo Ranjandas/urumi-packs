@@ -1,0 +1,139 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: git-first-aid
+  title: "Git First Aid"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["git"]
+  summary: "Get back a file you deleted by accident, and undo a bad commit without losing its history."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "15m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "Git workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              git config --global user.name "Lab User"
+              git config --global user.email "lab@example.com"
+              git config --global init.defaultBranch main
+              git config --global advice.detachedHead false
+
+                      set -eu
+                      rm -rf /workspace/notes
+                      git init -q /workspace/notes
+                      cd /workspace/notes
+                      printf '# Intro\nStart here.\n' > intro.md
+                      printf '# Todo\n- Rotate the keys\n' > todo.md
+                      git add . && git commit -qm "Add intro and todo"
+                      printf '# Restarts\nRestart one node at a time.\n' > restarts.md
+                      git add . && git commit -qm "Add restarts runbook"
+                      git rm -q intro.md && git commit -qm "Delete intro"
+                      rm todo.md
+
+domains:
+  - id: git
+    title: "Git"
+
+questions:
+  - id: q01-restore
+    type: lab
+    domain: git
+    title: "Get a deleted file back"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q01-restore.md
+    hints:
+      - "`git status` suggests the command. `git restore <file>` brings a file back from the last commit."
+    grading:
+      checks:
+        - id: todo-back
+          description: "todo.md is back, with no changes"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/notes
+          cmd: "test -f todo.md && git status --porcelain todo.md"
+          assert:
+            exit_code: 0
+            stdout: { empty: true }
+  - id: q02-revert
+    type: lab
+    domain: git
+    title: "Undo a commit"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q02-revert.md
+    hints:
+      - "`git revert HEAD` makes a new commit that undoes the last one."
+    grading:
+      checks:
+        - id: intro-back
+          description: "intro.md is in the latest commit, and Delete intro is still in the history"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/notes
+          cmd: "git cat-file -e HEAD:intro.md && git log --format=%s"
+          assert:
+            exit_code: 0
+            stdout: { contains: "Delete intro" }
+  - id: q03-status
+    type: short_answer
+    domain: git
+    title: "What changed"
+    weight: 20
+    promptFile: ./prompts/q03-status.md
+    answer:
+      accepted: ["git status", "status"]
+      explanation: "`git status` lists changed, staged and untracked files. `git diff` shows the changes themselves."

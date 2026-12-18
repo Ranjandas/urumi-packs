@@ -1,0 +1,149 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: infra-as-code
+  title: "Infrastructure as Code"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["opentofu", "iac"]
+  summary: "Apply an OpenTofu configuration someone else wrote, then change it and apply the change."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "15m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenTofu workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              set -eu
+              mkdir -p /workspace/site
+              cat > /workspace/site/main.tf <<'EOF'
+              # The website, as OpenTofu should keep it.
+              resource "terraform_data" "site" {
+                input = "v1"
+              }
+
+              output "site_version" {
+                value = terraform_data.site.output
+              }
+              EOF
+
+domains:
+  - id: iac
+    title: "Infrastructure as code"
+
+questions:
+  - id: q01-apply
+    type: lab
+    domain: iac
+    title: "Apply a configuration"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q01-apply.md
+    hints:
+      - "Run `tofu init` once in the folder, then `tofu apply`, and answer `yes`."
+    grading:
+      checks:
+        - id: applied
+          description: "terraform_data.site is in the state"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/site
+          cmd: "tofu state list"
+          assert:
+            exit_code: 0
+            stdout: { contains: "terraform_data.site" }
+  - id: q02-change
+    type: lab
+    domain: iac
+    title: "Change and apply"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q02-change.md
+    hints:
+      - "`tofu plan` shows what will change before you apply it."
+    grading:
+      checks:
+        - id: version-2
+          description: "site_version is v2"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/site
+          cmd: "tofu output -raw site_version"
+          assert:
+            exit_code: 0
+            stdout: { eq: "v2" }
+        - id: plan-clean
+          description: "tofu plan shows no changes"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/site
+          cmd: "tofu state list | grep -q terraform_data.site && tofu plan -detailed-exitcode -input=false -lock=false"
+          assert:
+            exit_code: 0
+  - id: q03-state
+    type: single_choice
+    domain: iac
+    title: "Where OpenTofu remembers"
+    weight: 20
+    promptFile: ./prompts/q03-state.md
+    options:
+      - { id: a, text: "In the .tf files." }
+      - { id: b, text: "In the state, terraform.tfstate here." }
+      - { id: c, text: "Nowhere: it asks each resource every time." }
+      - { id: d, text: "In the .terraform folder's providers." }
+    answer:
+      correct: ["b"]
+      explanation: "The state maps each resource in the configuration to the real object it created. Teams keep it in a shared, locked backend, never in Git, because it can hold secrets."

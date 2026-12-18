@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The oldest Urumi that every pack here supports.
+  URUMI_VERSION: 0.1.0
+
+jobs:
+  validate:
+    name: Validate packs and build the catalog
+    runs-on: ubuntu-latest
+    outputs:
+      scenarios: ${{ steps.list.outputs.scenarios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install Urumi
+        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+      - name: Validate every pack
+        run: |
+          for manifest in */urumi.yaml; do
+            urumi pack validate "$(dirname "$manifest")"
+          done
+      - name: Build the catalog
+        run: urumi catalog build --source https://github.com/Ranjandas/urumi-packs.git -o catalog.json
+      - name: List the scenarios to test
+        id: list
+        run: |
+          scenarios=$(for dir in */scenarios/*/; do
+            pack=${dir%%/*}; scenario=$(basename "$dir")
+            printf '{"pack":"%s","scenario":"%s"}\n' "$pack" "$scenario"
+          done | jq -sc .)
+          echo "scenarios=$scenarios" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test ${{ matrix.pack }}/${{ matrix.scenario }}
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.validate.outputs.scenarios) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Urumi
+        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+      - name: Test the scenario end to end
+        run: urumi pack test "${{ matrix.pack }}" --scenario "${{ matrix.scenario }}" --trust
+
+  pages:
+    name: Publish the catalog
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}catalog.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install Urumi
+        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+      - name: Build the site
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/
+          urumi catalog build --source https://github.com/Ranjandas/urumi-packs.git --name "Urumi Packs" \
+            --description "Hands-on labs for Urumi: an ops bootcamp, OpenBao, OpenTofu and Git." -o _site/catalog.json
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

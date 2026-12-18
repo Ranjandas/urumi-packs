@@ -1,0 +1,159 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: kv-secrets
+  title: "Store Secrets in KV"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["openbao", "secrets", "kv"]
+  summary: "Enable a versioned key/value engine, store an application's credentials, and rotate a password without losing the old one."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "20m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenBao workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+
+domains:
+  - id: kv
+    title: "Key/value secrets"
+  - id: concepts
+    title: "Concepts"
+
+questions:
+  - id: q01-enable-kv
+    type: lab
+    domain: kv
+    title: "Enable a versioned KV engine"
+    weight: 25
+    target: workstation
+    promptFile: ./prompts/q01-enable-kv.md
+    hints:
+      - "`bao secrets enable` takes `-path` and the engine's type. Version 2 is the type `kv-v2`."
+    grading:
+      checks:
+        - id: apps-is-kv-v2
+          description: "apps/ is a key/value engine, version 2"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao read -field=options sys/mounts/apps"
+          assert:
+            exit_code: 0
+            stdout: { contains: "version:2" }
+  - id: q02-store-credentials
+    type: lab
+    domain: kv
+    title: "Store the web app's credentials"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q02-store-credentials.md
+    hints:
+      - "`bao kv put` takes the path, then `key=value` pairs."
+    grading:
+      checks:
+        - id: user-stored
+          description: "apps/web holds db_user=web"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao kv get -field=db_user apps/web"
+          assert:
+            exit_code: 0
+            stdout: { eq: "web" }
+        - id: first-password
+          description: "Version 1 of apps/web holds db_password=first-pass"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao kv get -version=1 -field=db_password apps/web"
+          assert:
+            exit_code: 0
+            stdout: { eq: "first-pass" }
+  - id: q03-rotate
+    type: lab
+    domain: kv
+    title: "Rotate the password"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q03-rotate.md
+    hints:
+      - "`bao kv patch` changes some keys and keeps the others. `bao kv put` replaces the whole secret."
+    grading:
+      checks:
+        - id: second-password
+          description: "The current db_password is second-pass"
+          weight: 2
+          probe: command
+          target: workstation
+          cmd: "bao kv get -field=db_password apps/web"
+          assert:
+            exit_code: 0
+            stdout: { eq: "second-pass" }
+        - id: user-kept
+          description: "db_user is still web"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao kv get -field=db_password apps/web >/dev/null && bao kv get -field=db_user apps/web"
+          assert:
+            exit_code: 0
+            stdout: { eq: "web" }
+  - id: q04-policy-path
+    type: single_choice
+    domain: concepts
+    title: "The path in a policy"
+    weight: 15
+    promptFile: ./prompts/q04-policy-path.md
+    options:
+      - { id: a, text: "apps/web" }
+      - { id: b, text: "apps/data/web" }
+      - { id: c, text: "apps/metadata/web" }
+      - { id: d, text: "kv/apps/web" }
+    answer:
+      correct: ["b"]
+      explanation: "A version 2 engine keeps the values under `data/` and the versions under `metadata/`. The `bao kv` commands add `data/` for you, but a policy names the full path: `apps/data/web`."

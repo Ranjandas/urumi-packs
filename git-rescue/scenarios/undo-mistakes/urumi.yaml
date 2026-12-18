@@ -1,0 +1,157 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: undo-mistakes
+  title: "Undo Mistakes Safely"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: intermediate
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["git"]
+  summary: "Undo a commit that everyone already has without rewriting history, and take a secret out of a commit nobody has seen yet."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "25m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "Git workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              git config --global user.name "Lab User"
+              git config --global user.email "lab@example.com"
+              git config --global init.defaultBranch main
+              git config --global advice.detachedHead false
+
+                      set -eu
+                      rm -rf /srv/shop.git /workspace/shop
+                      git init -q --bare /srv/shop.git
+                      git -C /srv/shop.git config receive.denyNonFastForwards true
+                      git clone -q /srv/shop.git /workspace/shop 2>/dev/null
+                      cd /workspace/shop
+                      printf 'apple 1.00\nbread 2.50\n' > prices.txt
+                      git add . && git commit -qm "Add price list"
+                      printf 'Shop\n' > README.md
+                      git add . && git commit -qm "Add readme"
+                      printf 'apple 9.99\nbread 25.00\n' > prices.txt
+                      git commit -qam "Change prices"
+                      printf 'Open 9-17\n' >> README.md
+                      git commit -qam "Add opening hours"
+                      git push -q origin main
+                      git checkout -qb feature/config
+                      printf 'port: 8080\n' > config.yaml
+                      printf 'API_KEY=not-a-real-key\n' > secrets.env
+                      git add . && git commit -qm "Add config"
+                      git checkout -q main
+
+domains:
+  - id: shared
+    title: "Shared history"
+  - id: local
+    title: "Local history"
+
+questions:
+  - id: q01-revert
+    type: lab
+    domain: shared
+    title: "Undo a pushed commit"
+    weight: 50
+    target: workstation
+    promptFile: ./prompts/q01-revert.md
+    hints:
+      - "`git revert <commit>` adds a new commit that undoes an old one."
+    grading:
+      checks:
+        - id: server-prices
+          description: "The server's main has the original prices, and keeps Change prices and Add opening hours in its history"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "git -C /srv/shop.git show main:prices.txt main:README.md && git -C /srv/shop.git log --format=%s main"
+          assert:
+            exit_code: 0
+            stdout:
+              all_of:
+                - { contains: "apple 1.00" }
+                - { contains: "bread 2.50" }
+                - { contains: "Open 9-17" }
+                - { contains: "Change prices" }
+                - { contains: "Add opening hours" }
+  - id: q02-amend
+    type: lab
+    domain: local
+    title: "Take a secret out of a commit"
+    weight: 50
+    target: workstation
+    promptFile: ./prompts/q02-amend.md
+    hints:
+      - "`git rm --cached` stops tracking a file and leaves it on disk."
+      - "`git commit --amend` replaces the last commit."
+    grading:
+      checks:
+        - id: no-secret
+          description: "No commit on feature/config contains secrets.env, and config.yaml is there"
+          weight: 2
+          probe: command
+          target: workstation
+          workdir: /workspace/shop
+          cmd: "git cat-file -e feature/config:config.yaml && if git log --format= --name-only feature/config | grep -qx secrets.env; then echo committed; else echo clean; fi"
+          assert:
+            exit_code: 0
+            stdout: { contains: "clean" }
+        - id: ignored
+          description: "secrets.env is on disk and in the branch's .gitignore"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/shop
+          cmd: "test -f secrets.env && git show feature/config:.gitignore"
+          assert:
+            exit_code: 0
+            stdout: { contains: "secrets.env" }

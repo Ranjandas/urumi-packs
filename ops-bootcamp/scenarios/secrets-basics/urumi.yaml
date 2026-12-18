@@ -1,0 +1,128 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: secrets-basics
+  title: "Secrets with OpenBao"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["openbao", "secrets"]
+  summary: "Read a secret your application needs from OpenBao, and store a new one, instead of keeping them in files."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "15m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenBao workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              set -eu
+              BAO_ADDR=http://bao:8200 BAO_TOKEN=root bao kv put secret/team/db password=correct-horse-battery >/dev/null
+
+domains:
+  - id: secrets
+    title: "Secrets"
+
+questions:
+  - id: q01-read
+    type: lab
+    domain: secrets
+    title: "Read a secret"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q01-read.md
+    hints:
+      - "`bao kv get -field=password secret/team/db` prints only that value."
+    grading:
+      checks:
+        - id: password-saved
+          description: "/workspace/db-password.txt holds the password"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "tr -d '\\n' < /workspace/db-password.txt"
+          assert:
+            exit_code: 0
+            stdout: { eq: "correct-horse-battery" }
+  - id: q02-write
+    type: lab
+    domain: secrets
+    title: "Store a secret"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q02-write.md
+    hints:
+      - "`bao kv put` takes the path, then `key=value`."
+    grading:
+      checks:
+        - id: token-stored
+          description: "secret/team/api holds token=abc123"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao kv get -field=token secret/team/api"
+          assert:
+            exit_code: 0
+            stdout: { eq: "abc123" }
+  - id: q03-why
+    type: single_choice
+    domain: secrets
+    title: "Why a secrets store"
+    weight: 20
+    promptFile: ./prompts/q03-why.md
+    options:
+      - { id: a, text: "Git can't store text files." }
+      - { id: b, text: "Everyone with the repository can read the file, forever, even after you delete it." }
+      - { id: c, text: "OpenBao makes passwords longer." }
+      - { id: d, text: "It makes no difference if the repository is private." }
+    answer:
+      correct: ["b"]
+      explanation: "Git keeps every version of every file, so a committed secret stays in the history for everyone with a clone. OpenBao decides who may read each secret, and records every read."

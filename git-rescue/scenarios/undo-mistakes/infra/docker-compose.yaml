@@ -1,0 +1,6 @@
+services:
+  workstation:
+    image: alpine/git:v2.52.0@sha256:4a0e72d49596a1f5d3701aeedafdadc5c0da4062be4657c7bdc4017387f591cc
+    entrypoint: ["sh", "-c", "mkdir -p /workspace && exec sleep infinity"]
+    working_dir: /workspace
+    init: true

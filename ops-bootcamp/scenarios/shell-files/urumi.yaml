@@ -1,0 +1,149 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: shell-files
+  title: "Files and Permissions"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: foundational
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["linux", "shell"]
+  summary: "Make a script run, keep a config file private, and find the one log file that holds an error."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "15m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "Linux workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              set -eu
+              mkdir -p /workspace/bin /workspace/app /workspace/logs/2025 /workspace/logs/2026
+              printf '#!/bin/sh\necho deployed > /workspace/deployed.txt\necho "Deploy done"\n' > /workspace/bin/deploy.sh
+              chmod 644 /workspace/bin/deploy.sh
+              printf 'db_password=not-a-real-secret\n' > /workspace/app/app.conf
+              chmod 666 /workspace/app/app.conf
+              for year in 2025 2026; do
+                for i in $(seq 1 20); do echo "INFO request $i served" > "/workspace/logs/$year/app-$i.log"; done
+              done
+              echo "ERROR 503 upstream timed out" >> /workspace/logs/2026/app-13.log
+
+domains:
+  - id: files
+    title: "Files and permissions"
+
+questions:
+  - id: q01-run-script
+    type: lab
+    domain: files
+    title: "Make a script run"
+    weight: 35
+    target: workstation
+    promptFile: ./prompts/q01-run-script.md
+    hints:
+      - "`ls -l` shows the permissions. `chmod +x` adds the right to run a file."
+    grading:
+      checks:
+        - id: executable
+          description: "deploy.sh is executable"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "test -x /workspace/bin/deploy.sh"
+          assert:
+            exit_code: 0
+        - id: deployed
+          description: "/workspace/deployed.txt says deployed"
+          weight: 1
+          probe: file
+          target: workstation
+          path: /workspace/deployed.txt
+          assert:
+            exists: true
+            content: { contains: "deployed" }
+  - id: q02-private-config
+    type: lab
+    domain: files
+    title: "Keep a config file private"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q02-private-config.md
+    hints:
+      - "In `chmod 600`, 6 is read and write for the owner, and the two zeros are nothing for everyone else."
+    grading:
+      checks:
+        - id: mode-600
+          description: "app.conf has the mode 600"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "stat -c %a /workspace/app/app.conf"
+          assert:
+            exit_code: 0
+            stdout: { matches: '^600\s*$' }
+  - id: q03-find-error
+    type: lab
+    domain: files
+    title: "Find the error"
+    weight: 35
+    target: workstation
+    promptFile: ./prompts/q03-find-error.md
+    hints:
+      - "`grep -r ERROR /workspace/logs` searches every file below a folder, and `-l` prints only the file names."
+    grading:
+      checks:
+        - id: right-file
+          description: "/workspace/found.log is a copy of the file with the error"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "cmp /workspace/found.log /workspace/logs/2026/app-13.log"
+          assert:
+            exit_code: 0

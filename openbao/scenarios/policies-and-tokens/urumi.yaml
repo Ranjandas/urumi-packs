@@ -1,0 +1,152 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: policies-and-tokens
+  title: "Policies and Tokens"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: intermediate
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["openbao", "secrets", "policies", "auth"]
+  summary: "Write a least-privilege policy, hand out a short-lived token, and let a person log in with a username and password."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "25m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenBao workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              set -eu
+              export BAO_ADDR=http://bao:8200 BAO_TOKEN=root
+              bao secrets enable -path=apps kv-v2 >/dev/null
+              bao kv put apps/web db_password=web-db-pass >/dev/null
+              bao kv put apps/billing card_key=billing-key >/dev/null
+
+domains:
+  - id: policies
+    title: "Policies"
+  - id: auth
+    title: "Tokens and logins"
+
+questions:
+  - id: q01-policy
+    type: lab
+    domain: policies
+    title: "Write a least-privilege policy"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q01-policy.md
+    hints:
+      - "In a version 2 engine, the values of `apps/web` are at `apps/data/web`."
+      - "`bao policy write web-read file.hcl` reads the policy from a file, or from standard input with `-`."
+    grading:
+      checks:
+        - id: reads-web
+          description: "A token with web-read can read apps/web"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "T=$(bao token create -policy=web-read -ttl=2m -field=token) && BAO_TOKEN=$T bao kv get -field=db_password apps/web"
+          assert:
+            exit_code: 0
+            stdout: { eq: "web-db-pass" }
+        - id: not-billing
+          description: "A token with web-read can't read apps/billing"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao policy read web-read >/dev/null && T=$(bao token create -policy=web-read -ttl=2m -field=token) && if BAO_TOKEN=$T bao kv get apps/billing >/dev/null 2>&1; then echo allowed; else echo denied; fi"
+          assert:
+            exit_code: 0
+            stdout: { matches: '^denied\s*$' }
+  - id: q02-token
+    type: lab
+    domain: auth
+    title: "Hand out a short-lived token"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q02-token.md
+    hints:
+      - "`bao token create` takes `-policy` and `-ttl`, and `-field=token` prints only the token."
+    grading:
+      checks:
+        - id: token-policy-and-ttl
+          description: "/workspace/web.token has the policy web-read and a time to live of 1 hour"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "bao token lookup -format=json \"$(cat /workspace/web.token)\""
+          parse: json
+          assert:
+            exit_code: 0
+            "parsed.data.creation_ttl": 3600
+            "parsed.data.policies": { contains: "web-read" }
+  - id: q03-userpass
+    type: lab
+    domain: auth
+    title: "Let a person log in"
+    weight: 30
+    target: workstation
+    promptFile: ./prompts/q03-userpass.md
+    hints:
+      - "`bao auth enable userpass`, then write the user to `auth/userpass/users/alice`."
+    grading:
+      checks:
+        - id: alice-logs-in
+          description: "alice logs in with wonderland and gets web-read"
+          weight: 1
+          probe: command
+          target: workstation
+          cmd: "BAO_TOKEN= bao login -method=userpass -no-store -format=json username=alice password=wonderland"
+          parse: json
+          assert:
+            exit_code: 0
+            "parsed.auth.policies": { contains: "web-read" }

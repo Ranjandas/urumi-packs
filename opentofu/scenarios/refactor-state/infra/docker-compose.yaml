@@ -1,0 +1,6 @@
+services:
+  workstation:
+    image: ghcr.io/opentofu/opentofu:1.11.2@sha256:961d56f3d7e89a954de7ba63947285740424ba7c494c11ed234acd6b064b20a5
+    entrypoint: ["sh", "-c", "mkdir -p /workspace && exec sleep infinity"]
+    working_dir: /workspace
+    init: true

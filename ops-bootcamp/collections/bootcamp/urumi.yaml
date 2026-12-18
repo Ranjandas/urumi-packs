@@ -1,0 +1,21 @@
+apiVersion: urumi.dev/v1beta1
+kind: Collection
+
+metadata:
+  id: bootcamp
+  title: "Ops Bootcamp"
+  version: "0.1.0"
+  difficulty: foundational
+  summary: "From your first shell to your first OpenTofu apply."
+  tags: ["linux", "git", "openbao", "opentofu"]
+
+progression:
+  unlock: sequential
+  requirePass: true
+
+scenarios:
+  - id: shell-files
+  - id: processes-and-logs
+  - id: git-first-aid
+  - id: secrets-basics
+  - id: infra-as-code

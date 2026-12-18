@@ -1,0 +1,18 @@
+apiVersion: urumi.dev/v1beta1
+kind: Collection
+
+metadata:
+  id: openbao-path
+  title: "OpenBao from Scratch"
+  version: "0.1.0"
+  difficulty: intermediate
+  summary: "Secrets first, then who may read them, then running the server yourself."
+  tags: ["openbao", "secrets"]
+
+progression:
+  unlock: none
+
+scenarios:
+  - id: kv-secrets
+  - id: policies-and-tokens
+  - id: init-and-unseal

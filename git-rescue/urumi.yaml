@@ -1,0 +1,14 @@
+apiVersion: urumi.dev/v1beta1
+kind: Pack
+
+metadata:
+  id: git-rescue
+  title: "Git Rescue"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  summary: "Get lost work back and undo mistakes without breaking anyone else's history."
+  homepage: "https://github.com/Ranjandas/urumi-packs/tree/main/git-rescue"

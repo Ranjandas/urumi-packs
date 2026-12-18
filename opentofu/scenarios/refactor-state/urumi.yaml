@@ -1,0 +1,174 @@
+apiVersion: urumi.dev/v1beta1
+kind: Scenario
+
+metadata:
+  id: refactor-state
+  title: "Refactor Without Replacing"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  difficulty: intermediate
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  tags: ["opentofu", "iac", "state"]
+  summary: "Rename a resource and stop managing another, so the plan stays empty and nothing is destroyed or created again."
+  rules:
+    - "Work in the lab's terminal. Everything runs in containers on your computer."
+    - "Each question says exactly which names, paths and values the checks look for."
+
+settings:
+  duration: "25m"
+  passingScore: 70
+  modes:
+    strict:
+      enabled: true
+      allowPause: true
+      maxBreaks: 1
+      maxBreakDuration: "5m"
+    practice:
+      enabled: true
+      allowLiveCheck: true
+      allowHints: true
+      allowKeepAliveOnFinish: true
+
+infrastructure:
+  defaultProfile: docker
+  profiles:
+    docker:
+      driver: docker-compose
+      config:
+        file: ./infra/docker-compose.yaml
+        pullPolicy: missing
+      vars:
+        WORKSPACE: /workspace
+      topologyFile: ./INFRA.md
+      targets:
+        - id: workstation
+          label: "OpenTofu workstation"
+          default: true
+          transport:
+            type: docker-exec
+            service: workstation
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
+      hooks:
+        post_start:
+          - name: "Set up the lab"
+            where: target
+            target: workstation
+            timeout: "60s"
+            run: |
+              set -eu
+              mkdir -p /workspace/infra /opt/seed
+              cd /workspace/infra
+              cat > main.tf <<'EOF'
+              resource "terraform_data" "web" {
+                input = "web-v1"
+              }
+
+              resource "terraform_data" "db" {
+                input = "db-v1"
+              }
+
+              output "web" {
+                value = terraform_data.web.output
+              }
+              EOF
+              tofu init -input=false >/dev/null
+              tofu apply -auto-approve -input=false >/dev/null
+              tofu state show terraform_data.web | sed -n 's/^ *id *= *"\(.*\)"$/\1/p' > /opt/seed/web.id
+
+domains:
+  - id: state
+    title: "State"
+  - id: concepts
+    title: "Concepts"
+
+questions:
+  - id: q01-rename
+    type: lab
+    domain: state
+    title: "Rename a resource"
+    weight: 45
+    target: workstation
+    promptFile: ./prompts/q01-rename.md
+    hints:
+      - "A `moved` block, with `from` and `to`, tells OpenTofu that an address changed."
+      - "`tofu plan` should say the resource has moved, and plan no other changes."
+    grading:
+      checks:
+        - id: renamed
+          description: "terraform_data.frontend is in the state, and terraform_data.web isn't"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/infra
+          cmd: "tofu state list"
+          assert:
+            exit_code: 0
+            stdout:
+              all_of:
+                - { contains: "terraform_data.frontend" }
+                - { not_contains: "terraform_data.web" }
+        - id: same-id
+          description: "terraform_data.frontend kept the ID of terraform_data.web"
+          weight: 2
+          probe: command
+          target: workstation
+          workdir: /workspace/infra
+          cmd: "tofu state show terraform_data.frontend | grep -F \"$(cat /opt/seed/web.id)\""
+          assert:
+            exit_code: 0
+  - id: q02-stop-managing
+    type: lab
+    domain: state
+    title: "Stop managing a resource"
+    weight: 40
+    target: workstation
+    promptFile: ./prompts/q02-stop-managing.md
+    hints:
+      - "A `removed` block with `lifecycle { destroy = false }` forgets a resource without destroying it. `tofu state rm` does the same from the command line."
+    grading:
+      checks:
+        - id: db-forgotten
+          description: "terraform_data.db is no longer in the state"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/infra
+          cmd: "tofu state list"
+          assert:
+            exit_code: 0
+            stdout:
+              all_of:
+                - { not_contains: "terraform_data.db" }
+                - { contains: "terraform_data." }
+        - id: plan-empty
+          description: "tofu plan shows no changes"
+          weight: 1
+          probe: command
+          target: workstation
+          workdir: /workspace/infra
+          cmd: "! tofu state list | grep -q terraform_data.db && tofu plan -detailed-exitcode -input=false -lock=false"
+          assert:
+            exit_code: 0
+  - id: q03-moved
+    type: single_choice
+    domain: concepts
+    title: "Renaming in a shared module"
+    weight: 15
+    promptFile: ./prompts/q03-moved.md
+    options:
+      - { id: a, text: "Ask each team to run tofu state mv." }
+      - { id: b, text: "A moved block in the module." }
+      - { id: c, text: "lifecycle { prevent_destroy = true } on the resource." }
+      - { id: d, text: "Nothing: OpenTofu notices renames by itself." }
+    answer:
+      correct: ["b"]
+      explanation: "A `moved` block travels with the module, so every configuration that uses it moves the resource on its next plan. `tofu state mv` only changes one state, and `prevent_destroy` makes the plan fail instead of moving anything."

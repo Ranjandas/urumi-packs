@@ -1,0 +1,14 @@
+apiVersion: urumi.dev/v1beta1
+kind: Pack
+
+metadata:
+  id: opentofu
+  title: "OpenTofu Labs"
+  version: "0.1.0"
+  minAppVersion: "0.1.0"
+  authors:
+    - name: "Urumi Maintainers"
+      url: "https://github.com/Ranjandas/urumi-packs"
+  license: "Apache-2.0"
+  summary: "Write your first OpenTofu configuration, refactor it without replacing anything, and build AWS resources against a local emulator."
+  homepage: "https://github.com/Ranjandas/urumi-packs/tree/main/opentofu"
