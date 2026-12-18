@@ -5,14 +5,14 @@ metadata:
   id: aws-on-your-laptop
   title: "AWS on Your Laptop"
   version: "0.1.0"
-  minAppVersion: "0.1.0"
+  minAppVersion: "0.2.1"
   difficulty: intermediate
   authors:
     - name: "Urumi Maintainers"
       url: "https://github.com/Ranjandas/urumi-packs"
   license: "Apache-2.0"
   tags: ["opentofu", "iac", "aws", "s3"]
-  summary: "Use the real AWS provider against an emulator: create a versioned S3 bucket with a page in it, then bring a bucket someone made by hand under OpenTofu."
+  summary: "Use the real AWS provider against an emulator: create a versioned S3 bucket with a page in it, then bring a bucket someone made by hand under OpenTofu. Run it in containers, or on your computer in Urumi's sandbox."
   rules:
     - "Work in the lab's terminal. Everything runs in containers on your computer."
     - "Each question says exactly which names, paths and values the checks look for."
@@ -64,48 +64,60 @@ infrastructure:
             target: workstation
             timeout: "60s"
             run: |
-              set -eu
-              mkdir -p /workspace/site /var/lib/lab
-              cat > /workspace/site/providers.tf <<'EOF'
-              terraform {
-                required_providers {
-                  aws = {
-                    source  = "hashicorp/aws"
-                    version = "6.75.0"
-                  }
-                }
-              }
-
-              # Every AWS call goes to Gopherstack, the emulator running next to this
-              # workstation, instead of to Amazon. The keys are placeholders.
-              provider "aws" {
-                region     = "us-east-1"
-                access_key = "test"
-                secret_key = "test"
-
-                skip_credentials_validation = true
-                skip_requesting_account_id  = true
-                skip_metadata_api_check     = true
-                s3_use_path_style           = true
-
-                endpoints {
-                  s3  = "http://aws:8000"
-                  sts = "http://aws:8000"
-                }
-              }
-              EOF
-              cat > /workspace/site/index.html <<'EOF'
-              <!doctype html>
-              <title>Team site</title>
-              <h1>Welcome to the team site</h1>
-              EOF
-              # Someone made team-logs by hand, and it already holds a log.
-              put() {
-                printf 'PUT %s HTTP/1.1\r\nHost: aws:8000\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "$1" "${#2}" "$2" | nc aws 8000 | head -1 | grep -q ' 200 '
-              }
-              put /team-logs ''
-              put /team-logs/2026-12-01.log 'GET /index.html 200'
-              wget -qO- http://aws:8000/ | grep -o '<Name>team-logs</Name><CreationDate>[^<]*' > /var/lib/lab/team-logs
+              sh /opt/lab/seed.sh
+    local:
+      driver: exec
+      config:
+        up: "true"
+        down: "true"
+      topologyFile: ./INFRA.md
+      vars:
+        WORKSPACE: "${{ .session.workspace }}"
+      sandbox:
+        network: internet
+      env:
+        inherit: allowlist
+        allow: ["PATH", "LANG", "TERM", "TMPDIR"]
+        set:
+          HOME: "${{ .session.home }}"
+          WORKSPACE: "${{ .session.workspace }}"
+          AWS_ENDPOINT_URL: "http://127.0.0.1:${{ .outputs.gopherstack_http_port }}"
+      processes:
+        - name: gopherstack
+          command: ["gopherstack", "serve", "--host", "127.0.0.1", "--port", "${{ .ports.http }}", "--services", "s3,sts"]
+          ports: ["http"]
+          workdir: "${{ .session.workspace }}"
+          healthcheck:
+            http: "http://127.0.0.1:${{ .ports.http }}/_gopherstack/health"
+            interval: "500ms"
+            timeout: "60s"
+          stop:
+            signal: TERM
+            timeout: "10s"
+      hooks:
+        pre_start:
+          - name: "Check for tofu and gopherstack"
+            where: host
+            timeout: "10s"
+            run: sh "$URUMI_PACK_DIR/infra/check-tools.sh"
+        post_start:
+          - name: "Set up the lab"
+            where: host
+            timeout: "60s"
+            run: sh "$URUMI_PACK_DIR/infra/seed.sh"
+      targets:
+        - id: workstation
+          label: "Your computer"
+          default: true
+          transport:
+            type: local-pty
+            shell: ["/bin/sh"]
+            workdir: "${{ .vars.WORKSPACE }}"
+          capabilities:
+            terminal: true
+            editor:
+              enabled: true
+              rootPath: "${{ .vars.WORKSPACE }}"
 
 domains:
   - id: resources
@@ -132,7 +144,7 @@ questions:
           weight: 2
           probe: command
           target: workstation
-          cmd: "wget -qO- 'http://aws:8000/team-site?versioning'"
+          cmd: 'g() { if command -v curl >/dev/null 2>&1; then curl -fsS "$1"; else wget -qO- "$1"; fi; }; g "$AWS_ENDPOINT_URL/team-site?versioning"'
           assert:
             exit_code: 0
             stdout:
@@ -142,7 +154,7 @@ questions:
           weight: 2
           probe: command
           target: workstation
-          cmd: "wget -qO- http://aws:8000/team-site/index.html"
+          cmd: 'g() { if command -v curl >/dev/null 2>&1; then curl -fsS "$1"; else wget -qO- "$1"; fi; }; g "$AWS_ENDPOINT_URL/team-site/index.html"'
           assert:
             exit_code: 0
             stdout:
@@ -152,7 +164,7 @@ questions:
           weight: 1
           probe: file
           target: workstation
-          path: /workspace/site/terraform.tfstate
+          path: "${{ .vars.WORKSPACE }}/site/terraform.tfstate"
           parse: json
           assert:
             exists: true
@@ -174,7 +186,7 @@ questions:
           weight: 2
           probe: command
           target: workstation
-          cmd: "cd /workspace/site && tofu state show -no-color aws_s3_bucket.logs | grep -q '\"team-logs\"' && test \"$(wget -qO- http://aws:8000/ | grep -o '<Name>team-logs</Name><CreationDate>[^<]*')\" = \"$(cat /var/lib/lab/team-logs)\" && wget -qO- http://aws:8000/team-logs/2026-12-01.log"
+          cmd: 'g() { if command -v curl >/dev/null 2>&1; then curl -fsS "$1"; else wget -qO- "$1"; fi; }; cd "${{ .vars.WORKSPACE }}/site" && tofu state show -no-color aws_s3_bucket.logs | grep -q ''"team-logs"'' && test "$(g "$AWS_ENDPOINT_URL/" | grep -o ''<Name>team-logs</Name><CreationDate>[^<]*'')" = "$(cat "$HOME/.lab/team-logs")" && g "$AWS_ENDPOINT_URL/team-logs/2026-12-01.log"'
           assert:
             exit_code: 0
             stdout:
@@ -184,20 +196,20 @@ questions:
           weight: 1
           probe: command
           target: workstation
-          cmd: "cd /workspace/site && tofu plan -detailed-exitcode -input=false -lock=false -no-color"
+          cmd: 'cd "${{ .vars.WORKSPACE }}/site" && tofu plan -detailed-exitcode -input=false -lock=false -no-color'
           assert:
             exit_code: 0
-  - id: q03-endpoints
+  - id: q03-endpoint
     type: single_choice
     domain: resources
-    title: "Why the endpoints"
+    title: "How the provider finds Gopherstack"
     weight: 15
-    promptFile: ./prompts/q03-endpoints.md
+    promptFile: ./prompts/q03-endpoint.md
     options:
-      - { id: a, text: "They send the provider's API calls to Gopherstack instead of to AWS." }
-      - { id: b, text: "They choose which AWS region the buckets go in." }
-      - { id: c, text: "They tell tofu init where to download the provider from." }
-      - { id: d, text: "They turn on S3 versioning for every bucket." }
+      - { id: a, text: "The AWS_ENDPOINT_URL environment variable sends its API calls to Gopherstack instead of to AWS." }
+      - { id: b, text: "The region us-east-1 is reserved for emulators." }
+      - { id: c, text: "tofu init downloads a special provider that only talks to Gopherstack." }
+      - { id: d, text: "The placeholder keys tell AWS to forward the calls." }
     answer:
       correct: ["a"]
-      explanation: "`endpoints` overrides the address of each AWS service, so the same provider and configuration talk to the emulator. Take the block out, add real credentials, and the configuration would build the same things in AWS."
+      explanation: "The AWS provider reads `AWS_ENDPOINT_URL` and sends every call there. The lab sets it to Gopherstack's address, so the same provider and configuration talk to the emulator. Unset it, add real credentials, and the configuration would build the same things in AWS."

@@ -1,42 +1,11 @@
 #!/bin/sh
 # Solves every lab question, so that `urumi pack test` can check the scenario.
+# In the docker profile the steps run in the workstation container; in the
+# local profile they run here, in Urumi's sandbox.
 set -eu
 cd "$(dirname "$0")/.."
-docker compose -p "$URUMI_OUTPUT_COMPOSE_PROJECT" -f infra/docker-compose.yaml exec -T workstation sh -eu <<'SOLVE'
-cd /workspace/site
-cat > main.tf <<'EOF'
-resource "aws_s3_bucket" "site" {
-  bucket = "team-site"
-}
-
-resource "aws_s3_bucket_versioning" "site" {
-  bucket = aws_s3_bucket.site.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_object" "index" {
-  bucket = aws_s3_bucket.site.id
-  key    = "index.html"
-  source = "index.html"
-  etag   = filemd5("index.html")
-}
-
-output "bucket_name" {
-  value = aws_s3_bucket.site.bucket
-}
-
-import {
-  to = aws_s3_bucket.logs
-  id = "team-logs"
-}
-
-resource "aws_s3_bucket" "logs" {
-  bucket = "team-logs"
-}
-EOF
-tofu init -input=false >/dev/null
-tofu apply -auto-approve -input=false >/dev/null
-SOLVE
+if [ -n "${URUMI_OUTPUT_COMPOSE_PROJECT:-}" ]; then
+  docker compose -p "$URUMI_OUTPUT_COMPOSE_PROJECT" -f infra/docker-compose.yaml exec -T workstation sh -eu < solutions/solve.sh
+else
+  sh -eu solutions/solve.sh
+fi

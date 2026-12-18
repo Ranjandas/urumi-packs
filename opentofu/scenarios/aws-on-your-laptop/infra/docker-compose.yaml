@@ -11,5 +11,10 @@ services:
     entrypoint: ["sh", "-c", "mkdir -p /workspace && exec sleep infinity"]
     working_dir: /workspace
     init: true
+    volumes:
+      - ./seed.sh:/opt/lab/seed.sh:ro
+    environment:
+      WORKSPACE: "/workspace"
+      AWS_ENDPOINT_URL: "http://aws:8000"
     depends_on:
       aws: { condition: service_healthy }

@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # The oldest Urumi that every pack here supports.
-  URUMI_VERSION: 0.1.0
+  URUMI_VERSION: 0.2.1
 
 jobs:
   validate:
@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       scenarios: ${{ steps.list.outputs.scenarios }}
+      local: ${{ steps.list.outputs.local }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +45,13 @@ jobs:
             printf '{"pack":"%s","scenario":"%s"}\n' "$pack" "$scenario"
           done | jq -sc .)
           echo "scenarios=$scenarios" >> "$GITHUB_OUTPUT"
+          # Scenarios with a local profile, which runs on the computer in Urumi's sandbox.
+          local=$(for manifest in */scenarios/*/urumi.yaml; do
+            grep -q '^    local:$' "$manifest" || continue
+            dir=$(dirname "$manifest"); pack=${dir%%/*}; scenario=$(basename "$dir")
+            printf '{"pack":"%s","scenario":"%s"}\n' "$pack" "$scenario"
+          done | jq -sc .)
+          echo "local=$local" >> "$GITHUB_OUTPUT"
 
   test:
     name: Test ${{ matrix.pack }}/${{ matrix.scenario }}
@@ -60,10 +68,42 @@ jobs:
       - name: Test the scenario end to end
         run: urumi pack test "${{ matrix.pack }}" --scenario "${{ matrix.scenario }}" --trust
 
+  test-local:
+    name: Test ${{ matrix.pack }}/${{ matrix.scenario }} (local, macOS sandbox)
+    needs: validate
+    if: needs.validate.outputs.local != '[]'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.validate.outputs.local) }}
+    env:
+      TOFU_VERSION: 1.11.2
+      TOFU_SHA256: 861ba99c07e754a4c266253b7348e994f9ff73d10e17d3634f190c68d9184a80
+      GOPHERSTACK_VERSION: 1.10.3
+      GOPHERSTACK_SHA256: d6ae91bf343515b0e79cd97f5e131212637e769aa3f4c06e4e5e18f0b2bf2651
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Urumi
+        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+      # The sandbox doesn't run programs from the home folder, so they go in /usr/local/bin.
+      - name: Install OpenTofu and Gopherstack
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo tofu.tar.gz "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_darwin_arm64.tar.gz"
+          echo "$TOFU_SHA256  tofu.tar.gz" | shasum -a 256 -c
+          curl -fsSLo gopherstack.tar.gz "https://github.com/blackbirdworks/gopherstack/releases/download/v${GOPHERSTACK_VERSION}/gopherstack_${GOPHERSTACK_VERSION}_Darwin_arm64.tar.gz"
+          echo "$GOPHERSTACK_SHA256  gopherstack.tar.gz" | shasum -a 256 -c
+          tar xzf tofu.tar.gz tofu
+          tar xzf gopherstack.tar.gz gopherstack
+          sudo install -m 0755 tofu gopherstack /usr/local/bin/
+      - name: Test the scenario end to end
+        run: urumi pack test "${{ matrix.pack }}" --scenario "${{ matrix.scenario }}" --profile local --trust
+
   pages:
     name: Publish the catalog
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, test-local]
     runs-on: ubuntu-latest
     permissions:
       pages: write
