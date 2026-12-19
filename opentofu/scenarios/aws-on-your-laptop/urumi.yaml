@@ -5,7 +5,7 @@ metadata:
   id: aws-on-your-laptop
   title: "AWS on Your Laptop"
   version: "0.1.0"
-  minAppVersion: "0.2.1"
+  minAppVersion: "0.3.0"
   difficulty: intermediate
   authors:
     - name: "Urumi Maintainers"
@@ -75,6 +75,12 @@ infrastructure:
         WORKSPACE: "${{ .session.workspace }}"
       sandbox:
         network: internet
+      preflight:
+        binaries:
+          - name: tofu
+            minVersion: "1.6"
+            versionArgs: ["version"]
+          - name: gopherstack
       env:
         inherit: allowlist
         allow: ["PATH", "LANG", "TERM", "TMPDIR"]
@@ -95,11 +101,6 @@ infrastructure:
             signal: TERM
             timeout: "10s"
       hooks:
-        pre_start:
-          - name: "Check for tofu and gopherstack"
-            where: host
-            timeout: "10s"
-            run: sh "$URUMI_PACK_DIR/infra/check-tools.sh"
         post_start:
           - name: "Set up the lab"
             where: host

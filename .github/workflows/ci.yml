@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # The oldest Urumi that every pack here supports.
-  URUMI_VERSION: 0.2.1
+  URUMI_VERSION: 0.3.0
 
 jobs:
   validate:
