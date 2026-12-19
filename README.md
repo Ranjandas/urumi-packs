@@ -14,7 +14,7 @@ Hands-on labs for [Urumi](https://github.com/Ranjandas/urumi), the local-first r
 Subscribe to the catalog in the app's **Catalog** tab, or from the command line:
 
 ```sh
-urumi catalog add https://ranjandas.github.io/urumi-packs/catalog.json
+urumi catalog add https://packs.urumi.dev/catalog.json
 ```
 
 Or add one pack straight from Git:
@@ -38,7 +38,7 @@ urumi pack test ops-bootcamp --scenario shell-files --trust
 
 `pack test` builds the lab, checks that an untouched lab fails, runs `solutions/solve-all.sh`, checks that every lab question then passes, and removes the lab. Read a scenario's scripts before you run them with `--trust`.
 
-See [Write your first pack](https://ranjandas.github.io/urumi/write-packs/first-pack/) and [Build a collection](https://ranjandas.github.io/urumi/write-packs/collections/).
+See [Write your first pack](https://urumi.dev/write-packs/first-pack/) and [Build a collection](https://urumi.dev/write-packs/collections/).
 
 ## Licence
 
