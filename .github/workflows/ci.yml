@@ -29,7 +29,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install Urumi
-        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+        run: curl -fsSL https://urumi.dev/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
       - name: Validate every pack
         run: |
           for manifest in */urumi.yaml; do
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Urumi
-        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+        run: curl -fsSL https://urumi.dev/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
       - name: Test the scenario end to end
         run: urumi pack test "${{ matrix.pack }}" --scenario "${{ matrix.scenario }}" --trust
 
@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Urumi
-        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+        run: curl -fsSL https://urumi.dev/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
       # The sandbox doesn't run programs from the home folder, so they go in /usr/local/bin.
       - name: Install OpenTofu and Gopherstack
         run: |
@@ -116,7 +116,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install Urumi
-        run: curl -fsSL https://ranjandas.github.io/urumi/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
+        run: curl -fsSL https://urumi.dev/install.sh | sh -s -- --version "$URUMI_VERSION" --prefix /usr/local/bin
       - name: Build the site
         run: |
           mkdir -p _site
