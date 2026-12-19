@@ -5,7 +5,7 @@ metadata:
   id: aws-on-your-laptop
   title: "AWS on Your Laptop"
   version: "0.1.0"
-  minAppVersion: "0.3.0"
+  minAppVersion: "0.4.0"
   difficulty: intermediate
   authors:
     - name: "Urumi Maintainers"
@@ -75,12 +75,25 @@ infrastructure:
         WORKSPACE: "${{ .session.workspace }}"
       sandbox:
         network: internet
-      preflight:
-        binaries:
-          - name: tofu
-            minVersion: "1.6"
-            versionArgs: ["version"]
-          - name: gopherstack
+      tools:
+        - name: tofu
+          version: "1.11.2"
+          minVersion: "1.6"
+          versionArgs: ["version"]
+          files:
+            darwin/arm64: { url: "https://github.com/opentofu/opentofu/releases/download/v1.11.2/tofu_1.11.2_darwin_arm64.tar.gz", sha256: 861ba99c07e754a4c266253b7348e994f9ff73d10e17d3634f190c68d9184a80, size: 31892527 }
+            darwin/amd64: { url: "https://github.com/opentofu/opentofu/releases/download/v1.11.2/tofu_1.11.2_darwin_amd64.tar.gz", sha256: 7eb10724dea7240f7c80c95c27d73434db9215855a7c608c58e0306feb2f9228, size: 34564495 }
+            linux/amd64: { url: "https://github.com/opentofu/opentofu/releases/download/v1.11.2/tofu_1.11.2_linux_amd64.tar.gz", sha256: 623e40b30d1c388965d4074fde4be5da6bdfcbe9c35a4190738ee1719475d0cd, size: 33828573 }
+            linux/arm64: { url: "https://github.com/opentofu/opentofu/releases/download/v1.11.2/tofu_1.11.2_linux_arm64.tar.gz", sha256: f4a9db94e3e18f62c3e83232b665246e011a7991573c340c9af42829cac58a4e, size: 30332418 }
+            windows/amd64: { url: "https://github.com/opentofu/opentofu/releases/download/v1.11.2/tofu_1.11.2_windows_amd64.tar.gz", sha256: 4d6961e288573b899dc6096feae5e46256524908dd31680bf3d7cc422150ef55, size: 34640534 }
+        - name: gopherstack
+          version: "1.10.3"
+          files:
+            darwin/arm64: { url: "https://github.com/BlackbirdWorks/gopherstack/releases/download/v1.10.3/gopherstack_1.10.3_Darwin_arm64.tar.gz", sha256: d6ae91bf343515b0e79cd97f5e131212637e769aa3f4c06e4e5e18f0b2bf2651, size: 119105339 }
+            darwin/amd64: { url: "https://github.com/BlackbirdWorks/gopherstack/releases/download/v1.10.3/gopherstack_1.10.3_Darwin_x86_64.tar.gz", sha256: 09775e2f6e21151aacc1e65788c8f2fcf6de51df57858f981a32f7f1bee260f7, size: 128205030 }
+            linux/amd64: { url: "https://github.com/BlackbirdWorks/gopherstack/releases/download/v1.10.3/gopherstack_1.10.3_Linux_x86_64.tar.gz", sha256: 72b658ba7536f67c85600c0d96f36c56b5c942f470ba27a25f4254ca9a0bb937, size: 125143156 }
+            linux/arm64: { url: "https://github.com/BlackbirdWorks/gopherstack/releases/download/v1.10.3/gopherstack_1.10.3_Linux_arm64.tar.gz", sha256: 9fefcae36f291e1dae6f45d1353fe071acbb597efc8bff39f6301e38654364bf, size: 113075048 }
+            windows/amd64: { url: "https://github.com/BlackbirdWorks/gopherstack/releases/download/v1.10.3/gopherstack_1.10.3_Windows_x86_64.zip", sha256: b2429a8cff4ded21661696485b4ae889346e4b049673b874091d906724613aea, size: 127589493 }
       env:
         inherit: allowlist
         allow: ["PATH", "LANG", "TERM", "TMPDIR"]
