@@ -8,6 +8,8 @@ Hands-on labs for [Urumi](https://github.com/Ranjandas/urumi), the local-first r
 | [OpenBao Labs](openbao/) | Store secrets, write policies and tokens, and bring a sealed OpenBao server online. |
 | [OpenTofu Labs](opentofu/) | Write your first OpenTofu configuration, then refactor it without replacing anything. |
 | [Git Rescue](git-rescue/) | Get lost work back and undo mistakes without breaking anyone else's history. |
+| [Linux Labs](linux/) | Look after a small web server: permissions, a broken website, logs and a scheduled backup. |
+| [Kubernetes Labs](kubernetes/) | Deploy an app to a real cluster, repair a broken one, pass it settings and limit access. It runs in Docker, or in a minikube virtual machine. |
 
 ## Use them
 
@@ -23,7 +25,7 @@ Or add one pack straight from Git:
 urumi pack add https://github.com/Ranjandas/urumi-packs.git --subpath ops-bootcamp
 ```
 
-You need Urumi 0.1.0 or later, and Docker. The images are pinned by digest, and the labs need no account and no cloud.
+You need Urumi 0.1.0 or later, and Docker. The images are pinned by digest, and the labs need no account and no cloud. The Kubernetes lab can also run in a minikube virtual machine instead of Docker.
 
 ## How this repository works
 
